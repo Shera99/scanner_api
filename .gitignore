@@ -8,3 +8,13 @@ __pycache__/
 dist/
 build/
 logs/
+
+# Задачи для Claude Code: локальные рабочие файлы, в репозиторий не идут
+tasks_pr/
+
+# Claude Code: личные настройки прав — у каждого свои.
+# CLAUDE.md и .claude/agents/ наоборот нужны в репозитории: это общие правила.
+.claude/settings.local.json
+
+# Serena: локальный индекс и кэш проекта
+.serena/
