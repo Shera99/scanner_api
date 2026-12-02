@@ -33,8 +33,24 @@ class EventService:
             end_time=end_time,
         )
 
-        session_ids = [s.id for s in sessions]
-        counts_map = await self.ticket_repo.get_ticket_counts_batch(session_ids)
+        # Зона учётки действует не на каждом сеансе, поэтому наборов счётчиков
+        # два: по зоне и без неё. Каждый берём одним запросом.
+        #
+        # Раньше здесь был запрос на каждый сеанс с зоной: 30 сеансов — 30
+        # последовательных агрегатов по order_items, у зоны по секторам ещё и с
+        # подзапросом по всем местам сеанса, и всё это на одном соединении из
+        # пула. Именно этот эндпоинт отвечал 18 секунд в продакшене.
+        zones = {s.id: zone_for_session(s.id, account_zone) for s in sessions}
+        zoned_ids = [sid for sid, (zone, _) in zones.items() if zone is not None]
+        plain_ids = [sid for sid, (zone, _) in zones.items() if zone is None]
+
+        counts_map = await self.ticket_repo.get_ticket_counts_batch(plain_ids)
+        if zoned_ids:
+            # zone_for_session без requested_zone отдаёт одну и ту же зону
+            # учётки, поэтому на весь набор хватает одного запроса.
+            counts_map.update(await self.ticket_repo.get_ticket_counts_batch(
+                zoned_ids, zones[zoned_ids[0]][0],
+            ))
 
         events = []
         for session in sessions:
@@ -42,12 +58,8 @@ class EventService:
             if not event:
                 continue
 
-            # У контролёра с закреплённой зоной счётчики — по билетам его зоны.
-            zone, zone_locked = zone_for_session(session.id, account_zone)
-            if zone is not None:
-                counts = await self.ticket_repo.get_ticket_counts(session.id, zone)
-            else:
-                counts = counts_map.get(session.id, {})
+            zone, zone_locked = zones[session.id]
+            counts = counts_map.get(session.id, {})
 
             event_item = EventListItem(
                 id=session.id,

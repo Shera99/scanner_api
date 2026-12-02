@@ -25,6 +25,15 @@ class AuthService:
         token = create_access_token({
             "id": user.id,
             "permission_id": permission.id,
+            # Роль и область пишем в токен, чтобы при исчезновении
+            # permission_id можно было подставить только равнозначное право.
+            # Без этих полей проверить равнозначность нечем, и подстановка
+            # «любого действующего права» расширяла область видимости.
+            "role": permission.role.value,
+            "event_id": permission.event_id,
+            "organization_id": permission.organization_id,
+            "theater_id": permission.theater_id,
+            "country_id": permission.country_id,
         })
 
         user_response = UserResponse(

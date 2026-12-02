@@ -10,9 +10,21 @@ from src.core.config import settings
 
 
 class TokenData(BaseModel):
-    """Token payload data."""
+    """Состав payload токена.
+
+    Роль и поля области (`event_id` … `country_id`) появились вместе с
+    проверкой равнозначности права: если `permission_id` из токена пропал,
+    подставить можно только право с такой же ролью и областью. У токенов,
+    выданных раньше, этих полей нет — такой токен при пропавшем праве
+    отвергается, потому что сверить равнозначность нечем.
+    """
     id: int
     permission_id: int | None = None
+    role: str | None = None
+    event_id: int | None = None
+    organization_id: int | None = None
+    theater_id: int | None = None
+    country_id: int | None = None
     phone_number: str | None = None
     uid: str | None = None
 

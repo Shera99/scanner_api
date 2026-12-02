@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from src.application.schemas.response import TicketListResponse, SuccessResponse, ErrorResponse
 from src.application.services.scan.ticket_service import TicketService
 from src.core.exceptions import AppException
-from src.infrastructure.dependencies.auth import ScanAuthContext
+from src.infrastructure.dependencies.session_access import SessionScopedAuth
 from src.infrastructure.dependencies.scan_di import get_ticket_service
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ router = APIRouter()
 async def get_ticket_list(
     session_id: Annotated[int, Path(description="ID сессии")],
     last_ticket_id: Annotated[int, Path(description="ID последнего билета для пагинации (0 для первой страницы)")],
-    auth: ScanAuthContext,
+    auth: SessionScopedAuth,
     ticket_service: TicketService = Depends(get_ticket_service),
     type: Annotated[str | None, Query(description="Фильтр по статусу: scanned или notScanned")] = None,
     email: Annotated[str | None, Query(description="Фильтр по email пользователя")] = None,

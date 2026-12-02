@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from src.application.schemas.response import StatisticResponse, SuccessResponse, ErrorResponse
 from src.application.services.scan.statistic_service import StatisticService
 from src.core.exceptions import AppException
-from src.infrastructure.dependencies.auth import ScanAuthContext
+from src.infrastructure.dependencies.session_access import SessionScopedAuth
 from src.infrastructure.dependencies.scan_di import get_statistic_service
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ router = APIRouter()
 )
 async def get_statistics(
     session_id: Annotated[int, Path(description="ID сессии")],
-    auth: ScanAuthContext,
+    auth: SessionScopedAuth,
     statistic_service: StatisticService = Depends(get_statistic_service),
 ):
     try:

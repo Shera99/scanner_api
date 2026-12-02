@@ -73,17 +73,30 @@ def _tickets_only():
     return OrderItem.session_option_id.is_(None) if db_features.session_options else true()
 
 
-def _zone_condition(session_id: int, zone: ScanZone):
-    """SQL-условие «билет входит в зону». Правила те же, что в ScanZone.allows."""
+def _zone_condition(session_scope, zone: ScanZone):
+    """SQL-условие «билет входит в зону». Правила те же, что в ScanZone.allows.
+
+    `session_scope` — либо id одного сеанса (`int`), либо колонка
+    `OrderItem.session_id` для запроса сразу по нескольким сеансам. Условие
+    одно на оба случая умышленно: когда правило зоны было записано в двух
+    местах, они разъезжались (см. п. 11 аудита).
+    """
     rules = []
     if zone.all_seats:
         rules.append(OrderItem.ticket_seat_id.is_not(None))
     elif zone.sectors:
         rules.append(OrderItem.ticket_seat_id.in_(
-            select(TicketSeat.id).where(
-                TicketSeat.session_id == session_id,
+            select(TicketSeat.id)
+            .where(
+                TicketSeat.session_id == session_scope,
                 _SECTOR.in_(zone.sectors),
             )
+            # correlate обязателен, когда session_scope — колонка: без него
+            # SQLAlchemy добавляет order_items во FROM подзапроса и получается
+            # декартово произведение вместо соотнесения с внешней строкой.
+            # Когда session_scope — число, order_items в подзапросе не
+            # упоминается и correlate ни на что не влияет.
+            .correlate(OrderItem)
         ))
     if zone.all_entry:
         rules.append(and_(OrderItem.ticket_seat_id.is_(None), _tickets_only()))
@@ -263,11 +276,27 @@ class TicketRepository(BaseRepository[OrderItem], AbstractTicketRepository):
             "out_count": row.out_count or 0,
         }
 
-    async def get_ticket_counts_batch(self, session_ids: List[int]) -> dict[int, dict]:
+    async def get_ticket_counts_batch(
+        self,
+        session_ids: List[int],
+        zone: ScanZone | None = None,
+    ) -> dict[int, dict]:
+        """Счётчики сразу по нескольким сеансам: один запрос с GROUP BY.
+
+        `zone` применяется ко всем перечисленным сеансам. Так можно потому, что
+        на `/event/list` зона берётся из учётки (`zone_for_session` при
+        `requested_zone=None` возвращает либо её же, либо None), то есть она
+        одна для всего набора — разные зоны на разные сеансы здесь не бывают.
+
+        До этого `/event/list` для контролёра с закреплённой зоной делал по
+        запросу на каждый сеанс: 30 сеансов — 30 последовательных агрегатов на
+        одном соединении из пула, при этом готовый батч-запрос лежал рядом
+        неиспользованным.
+        """
         if not session_ids:
             return {}
 
-        result = await self.session.execute(
+        query = (
             select(
                 OrderItem.session_id,
                 func.count().label("all_count"),
@@ -284,10 +313,18 @@ class TicketRepository(BaseRepository[OrderItem], AbstractTicketRepository):
                 OrderItem.session_id.in_(session_ids),
                 Order.status.in_(_VALID_STATUSES),
                 OrderItem.is_refund.is_(False),
-                _tickets_only(),
             )
             .group_by(OrderItem.session_id)
         )
+
+        if zone is not None and zone.has_rules:
+            # Сеанс берём колонкой, а не числом: подзапрос по секторам должен
+            # соотноситься с сеансом каждой строки, а не с одним конкретным.
+            query = query.where(_zone_condition(OrderItem.session_id, zone))
+        else:
+            query = query.where(_tickets_only())
+
+        result = await self.session.execute(query)
 
         counts: dict[int, dict] = {}
         for row in result.all():

@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from datetime import datetime, timedelta
 
@@ -247,10 +248,31 @@ class ScanCheckService:
         zone: ScanZone | None,
         zone_locked: bool,
     ) -> dict:
+        """Содержимое scan_logs.payload для одной записи журнала.
+
+        Про зону пишем сводку, а не её саму. Причины две:
+
+        1. Размер. Запись делается на каждый скан, а зона может быть большой.
+           Полная конфигурация в JSONB на каждой строке журнала растёт без
+           пользы: ни один запрос в сервисе её не читает (читается только
+           `result` — см. `scan_log_result`).
+        2. Этот payload целиком уходит мобильному клиенту в истории билета
+           (`_scan_logs`). Отдавать приложению правила зон других контролёров
+           незачем — это внутренние данные в публичном контракте.
+
+        `zone_key` — стабильный хеш правил зоны: записи одной и той же зоны
+        группируются, а разные зоны различимы. Для разбора инцидента этого
+        достаточно, а саму конфигурацию видно в учётке контролёра.
+        """
         payload: dict = {"result": result.value, "session_id": session_id}
         if zone is not None:
-            payload["zone"] = zone.model_dump(exclude_defaults=True)
             payload["zone_source"] = "account" if zone_locked else "app"
+            payload["zone_key"] = hashlib.sha256(
+                zone.cache_key().encode("utf-8")
+            ).hexdigest()[:16]
+            if zone.title:
+                # Зона учётки приходит из админки и по длине не ограничена.
+                payload["zone_title"] = zone.title[:120]
         return payload
 
     @staticmethod

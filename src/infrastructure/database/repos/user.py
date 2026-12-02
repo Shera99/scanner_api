@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import select, case
@@ -5,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.repositories.user import AbstractUserRepository, SCANNER_ROLES
 from src.core.config import settings
+from src.core.enums.user import UserPermissionRoleEnum
+from src.infrastructure.database.features import db_features
 from src.infrastructure.database.models.user import User, UserPermission
 from src.infrastructure.database.repos.base import BaseRepository
 
@@ -64,6 +67,60 @@ class UserRepository(BaseRepository[User], AbstractUserRepository):
             .limit(1)
         )
         return result.scalars().first()
+
+    async def find_scanner_permission_by_scope(
+        self,
+        user_id: int,
+        role: UserPermissionRoleEnum,
+        event_id: int | None,
+        organization_id: int | None,
+        theater_id: int | None,
+        country_id: int | None,
+    ) -> Optional[UserPermission]:
+        """Право сканера с ровно такой ролью и областью.
+
+        Используется, когда `permission_id` из токена больше не существует
+        (админка при правке сотрудника удаляет право и создаёт заново). Брать
+        в такой ситуации «любое действующее право» нельзя: у сотрудника может
+        быть и `admin` в другой организации, и тогда отзыв доступа к сканеру
+        превращался бы в расширение области видимости.
+
+        В отличие от `get_scanner_permission`, ищет совпадение по области, а не
+        право с наивысшим приоритетом роли: пересозданное право не обязано быть
+        самым приоритетным у этого сотрудника.
+        """
+        result = await self.session.execute(
+            select(UserPermission)
+            .where(
+                UserPermission.user_id == user_id,
+                UserPermission.role == role,
+                UserPermission.event_id == event_id,
+                UserPermission.organization_id == organization_id,
+                UserPermission.theater_id == theater_id,
+                UserPermission.country_id == country_id,
+            )
+            .limit(1)
+        )
+        return result.scalars().first()
+
+    async def get_password_changed_at(self, user_id: int) -> Optional[datetime]:
+        """Когда пользователь последний раз менял пароль.
+
+        Запрос выделен отдельно, потому что значение нужно свежим на каждый
+        запрос — в том числе когда учётка взята из кэша в памяти процесса.
+        Если читать его из кэша, украденный токен продолжает действовать до
+        `auth_cache_ttl` секунд после смены пароля, то есть механизм срочного
+        отзыва сессий перестаёт быть срочным.
+
+        Стоимость — выборка одной колонки по первичному ключу. Колонка
+        объявлена `deferred`, поэтому читаем её напрямую, без загрузки User.
+        """
+        if not db_features.password_changed_at:
+            return None
+        result = await self.session.execute(
+            select(User.password_changed_at).where(User.id == user_id)
+        )
+        return result.scalar_one_or_none()
 
     async def get_permission_by_id(self, permission_id: int) -> Optional[UserPermission]:
         result = await self.session.execute(

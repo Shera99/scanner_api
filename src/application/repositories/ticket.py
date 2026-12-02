@@ -63,7 +63,16 @@ class AbstractTicketRepository(IBaseRepository["OrderItem"], ABC):
         raise NotImplementedError
 
     @abstractmethod
-    async def get_ticket_counts_batch(self, session_ids: List[int]) -> dict[int, dict]:
+    async def get_ticket_counts_batch(
+        self,
+        session_ids: List[int],
+        zone: ScanZone | None = None,
+    ) -> dict[int, dict]:
+        """Счётчики сразу по нескольким сеансам одним запросом.
+
+        `zone` применяется ко всем перечисленным сеансам — на `/event/list`
+        зона берётся из учётки и для всего набора одна.
+        """
         raise NotImplementedError
 
     @abstractmethod

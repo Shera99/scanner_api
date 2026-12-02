@@ -10,6 +10,10 @@ from src.infrastructure.dependencies.auth import (
     CurrentCountry,
 )
 from src.infrastructure.dependencies.auth_di import get_auth_service
+from src.infrastructure.dependencies.session_access import (
+    require_session_access,
+    SessionScopedAuth,
+)
 from src.infrastructure.dependencies.scan_di import (
     get_event_service,
     get_scan_check_service,
@@ -29,6 +33,8 @@ __all__ = [
     "get_country",
     "CurrentCountry",
     "get_auth_service",
+    "require_session_access",
+    "SessionScopedAuth",
     "get_event_service",
     "get_scan_check_service",
     "get_ticket_service",

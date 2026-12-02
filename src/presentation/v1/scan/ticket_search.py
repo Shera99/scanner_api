@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from src.application.schemas.response import TicketResponse, SuccessResponse, ErrorResponse
 from src.application.services.scan.ticket_service import TicketService
 from src.core.exceptions import AppException
-from src.infrastructure.dependencies.auth import ScanAuthContext
+from src.infrastructure.dependencies.session_access import SessionScopedAuth
 from src.infrastructure.dependencies.scan_di import get_ticket_service
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ router = APIRouter()
 async def search_ticket(
     session_id: Annotated[int, Path(description="ID сессии")],
     ticket_number: Annotated[str, Path(description="Серийный номер билета")],
-    auth: ScanAuthContext,
+    auth: SessionScopedAuth,
     ticket_service: TicketService = Depends(get_ticket_service),
 ):
     try:

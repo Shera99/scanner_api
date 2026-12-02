@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from src.application.schemas.response import ZoneStatisticResponse, SuccessResponse, ErrorResponse
 from src.application.services.scan.zone_service import ZoneService
 from src.core.exceptions import AppException
-from src.infrastructure.dependencies.auth import ScanAuthContext
+from src.infrastructure.dependencies.session_access import SessionScopedAuth
 from src.infrastructure.dependencies.scan_di import get_zone_service
 
 logger = logging.getLogger(__name__)
@@ -51,7 +51,7 @@ router = APIRouter()
 )
 async def get_zone_statistic(
     session_id: Annotated[int, Path(description="ID сессии")],
-    auth: ScanAuthContext,
+    auth: SessionScopedAuth,
     zone_service: ZoneService = Depends(get_zone_service),
 ):
     try:
@@ -61,7 +61,7 @@ async def get_zone_statistic(
         )
         return SuccessResponse(data=response)
     except AppException as e:
-        logger.error(f"Zone statistic error: {e.message}")
+        logger.warning("Статистика по зонам: %s (session_id=%s)", e.message, session_id)
         raise HTTPException(
             status_code=e.code,
             detail=ErrorResponse(
@@ -69,9 +69,17 @@ async def get_zone_statistic(
                 details={"message": e.message},
             ).model_dump(),
         )
-    except Exception as e:
-        logger.error(f"Unexpected error: {str(e)}")
+    except Exception:
+        # logger.exception, а не logger.error(str(e)): текст у многих исключений
+        # пуст (например, у asyncio.TimeoutError), и в логе оставались строки
+        # «Unexpected error: » без причины. Нужен тип и traceback.
+        logger.exception("Статистика по зонам не собрана: session_id=%s", session_id)
         raise HTTPException(
             status_code=500,
-            detail=ErrorResponse(error="ServerError", details={"message": str(e)}).model_dump(),
+            # Клиенту — постоянный текст: str(e) раскрывает внутренности
+            # (фрагменты SQL, имена колонок общей базы).
+            detail=ErrorResponse(
+                error="ServerError",
+                details={"message": "Internal server error"},
+            ).model_dump(),
         )
