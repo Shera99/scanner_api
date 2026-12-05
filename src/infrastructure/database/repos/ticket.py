@@ -85,19 +85,31 @@ def _zone_condition(session_scope, zone: ScanZone):
     if zone.all_seats:
         rules.append(OrderItem.ticket_seat_id.is_not(None))
     elif zone.sectors:
-        rules.append(OrderItem.ticket_seat_id.in_(
+        # EXISTS по первичному ключу места, а не IN (SELECT ticket_seats.id ...).
+        #
+        # Правило по секторам всегда стоит в OR с остальными правилами зоны, а
+        # коррелированный подзапрос внутри OR Postgres не сворачивает в
+        # semi-join — он выполняет его заново на каждую строку order_items.
+        # В форме IN каждое такое выполнение отбирало места по сеансу и сектору,
+        # то есть сканировало места сеанса целиком: индексом по sector
+        # воспользоваться нельзя, вокруг него coalesce/btrim. На большом сеансе
+        # /event/list из-за этого упирался в command_timeout asyncpg (10 с) и
+        # отдавал 500 с пустым сообщением.
+        #
+        # В форме EXISTS каждое выполнение — поиск одной строки по
+        # ticket_seats.id, то есть обращение к первичному ключу. Проверка
+        # сеанса сохранена: место обязано принадлежать тому же сеансу, что и
+        # строка заказа, иначе зона одного сеанса считала бы билеты другого.
+        rules.append(
             select(TicketSeat.id)
             .where(
+                TicketSeat.id == OrderItem.ticket_seat_id,
                 TicketSeat.session_id == session_scope,
                 _SECTOR.in_(zone.sectors),
             )
-            # correlate обязателен, когда session_scope — колонка: без него
-            # SQLAlchemy добавляет order_items во FROM подзапроса и получается
-            # декартово произведение вместо соотнесения с внешней строкой.
-            # Когда session_scope — число, order_items в подзапросе не
-            # упоминается и correlate ни на что не влияет.
             .correlate(OrderItem)
-        ))
+            .exists()
+        )
     if zone.all_entry:
         rules.append(and_(OrderItem.ticket_seat_id.is_(None), _tickets_only()))
     if zone.type_ids:

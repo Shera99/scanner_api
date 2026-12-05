@@ -73,9 +73,21 @@ async def get_events(
                 details={"message": e.message},
             ).model_dump(),
         )
-    except Exception as e:
-        logger.error(f"Unexpected error: {str(e)}")
+    except Exception:
+        # logger.exception, а не logger.error(str(e)): у части исключений
+        # сообщение пустое — например asyncio.TimeoutError, которым asyncpg
+        # обрывает запрос по command_timeout. Без traceback и контекста такой
+        # отказ выглядел в логе как "Unexpected error: " и не говорил ничего.
+        logger.exception(
+            "Список сеансов не собран: user_id=%s, permission_id=%s",
+            auth.user.id, auth.permission.id,
+        )
+        # str(e) клиенту не отдаём: это утечка внутренностей (текст запроса,
+        # имена таблиц). Наружу — то же, что описано в responses этого эндпоинта.
         raise HTTPException(
             status_code=500,
-            detail=ErrorResponse(error="ServerError", details={"message": str(e)}).model_dump(),
+            detail=ErrorResponse(
+                error="ServerError",
+                details={"message": "Internal server error"},
+            ).model_dump(),
         )
